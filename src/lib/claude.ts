@@ -1,17 +1,18 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { GoogleGenerativeAI } from '@google/generative-ai'
 import type { PartnerPreferences, SearchBrief } from '@/types'
 
-function getClient() {
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) throw new Error('ANTHROPIC_API_KEY not set')
-  return new Anthropic({ apiKey })
+function getModel() {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) throw new Error('GEMINI_API_KEY not set')
+  const genAI = new GoogleGenerativeAI(apiKey)
+  return genAI.getGenerativeModel({ model: 'gemini-2.0-flash' })
 }
 
 const MOOD_GENRE_MAP: Record<string, number[]> = {
-  light_fun: [35, 16, 10751, 12],   // Comedy, Animation, Family, Adventure
-  intense: [53, 80, 18, 28, 9648],  // Thriller, Crime, Drama, Action, Mystery
-  scary: [27, 9648, 53],            // Horror, Mystery, Thriller
-  romantic: [10749, 18, 35],        // Romance, Drama, Comedy
+  light_fun: [35, 16, 10751, 12],
+  intense: [53, 80, 18, 28, 9648],
+  scary: [27, 9648, 53],
+  romantic: [10749, 18, 35],
   other: [],
 }
 
@@ -42,22 +43,18 @@ function buildEraParams(eras: string[]): { gte: string | null; lte: string | nul
   return { gte, lte }
 }
 
+async function callGemini(prompt: string): Promise<string> {
+  const model = getModel()
+  const result = await model.generateContent(prompt)
+  return result.response.text()
+}
+
 export async function generateSearchBrief(
   prefsA: PartnerPreferences,
   prefsB: PartnerPreferences
 ): Promise<SearchBrief> {
-  const client = getClient()
-
   const langsA = buildLanguageCodes(prefsA)
   const langsB = buildLanguageCodes(prefsB)
-  const sharedLangs = langsA.length === 0 && langsB.length === 0
-    ? []
-    : langsA.length === 0
-    ? langsB
-    : langsB.length === 0
-    ? langsA
-    : langsA.filter(l => langsB.includes(l))
-
   const allLangs = [...new Set([...langsA, ...langsB])]
 
   const moodsA = prefsA.moods.flatMap(m => MOOD_GENRE_MAP[m] ?? [])
@@ -80,7 +77,7 @@ Partner A:
 ${prefsA.moodDescription ? `- In the mood for: "${prefsA.moodDescription}"` : ''}
 - Languages: ${prefsA.languages.join(', ')}
 - Content: ${prefsA.contentType}
-- Min IMDb rating: ${prefsA.minRating}+
+- Min rating: ${prefsA.minRating}+
 - Era: ${prefsA.eras.join(', ')}
 
 Partner B:
@@ -88,41 +85,34 @@ Partner B:
 ${prefsB.moodDescription ? `- In the mood for: "${prefsB.moodDescription}"` : ''}
 - Languages: ${prefsB.languages.join(', ')}
 - Content: ${prefsB.contentType}
-- Min IMDb rating: ${prefsB.minRating}+
+- Min rating: ${prefsB.minRating}+
 - Era: ${prefsB.eras.join(', ')}
 
 Pre-computed data:
 - Overlapping genres (TMDB IDs): ${overlappingGenres.join(', ') || 'none'}
 - All genres union: ${allGenres.join(', ')}
-- Shared languages: ${sharedLangs.join(', ') || 'none (use all)'}
 - All languages: ${allLangs.join(', ') || 'none (no filter)'}
 - Min rating threshold: ${minRating}
 - Include TV series: ${includeTv}
 - Era range: ${eraGte || 'any'} to ${eraLte || 'any'}
 
-Respond with ONLY valid JSON (no markdown, no explanation):
+Respond with ONLY valid JSON — no markdown fences, no explanation:
 {
-  "genre_ids": [array of up to 3 TMDB genre IDs that best match BOTH moods — prioritize overlap],
-  "languages": [array of ISO 639-1 codes — use shared if exists, else all if compatible, else empty for no filter],
-  "vote_average_gte": number (${minRating} or higher based on moods),
+  "genre_ids": [array of up to 3 TMDB genre IDs that best match BOTH moods],
+  "languages": [array of ISO 639-1 codes],
+  "vote_average_gte": number,
   "release_date_gte": "YYYY-MM-DD" or null,
   "release_date_lte": "YYYY-MM-DD" or null,
   "include_tv": ${includeTv},
-  "sort_by": "popularity.desc" or "vote_average.desc" or "vote_count.desc",
-  "reasoning": "one sentence on why these parameters match both"
+  "sort_by": "popularity.desc",
+  "reasoning": "one sentence"
 }`
 
-  const message = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 500,
-    messages: [{ role: 'user', content: prompt }],
-  })
-
-  const text = message.content[0].type === 'text' ? message.content[0].text : ''
-
   try {
-    const parsed = JSON.parse(text.trim()) as SearchBrief
-    // Validate and sanitize
+    const text = await callGemini(prompt)
+    // Strip markdown fences if model adds them
+    const clean = text.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
+    const parsed = JSON.parse(clean) as SearchBrief
     return {
       genre_ids: Array.isArray(parsed.genre_ids) ? parsed.genre_ids.slice(0, 5) : allGenres.slice(0, 3),
       languages: Array.isArray(parsed.languages) ? parsed.languages : allLangs,
@@ -134,7 +124,6 @@ Respond with ONLY valid JSON (no markdown, no explanation):
       reasoning: parsed.reasoning ?? '',
     }
   } catch {
-    // Fallback brief if Claude response can't be parsed
     return {
       genre_ids: allGenres.slice(0, 3),
       languages: allLangs,
@@ -153,31 +142,26 @@ export async function generateRound2Brief(
   prefsB: PartnerPreferences,
   likedTitlesA: Array<{ title: string; genres: string[] }>,
   likedTitlesB: Array<{ title: string; genres: string[] }>,
-  excludeIds: number[]
+  _excludeIds: number[]
 ): Promise<SearchBrief> {
-  const client = getClient()
-
   const minRating = Math.max(prefsA.minRating, prefsB.minRating)
   const includeTv = prefsA.contentType === 'include_series' && prefsB.contentType === 'include_series'
   const langsA = buildLanguageCodes(prefsA)
   const langsB = buildLanguageCodes(prefsB)
   const allLangs = [...new Set([...langsA, ...langsB])]
 
-  const prompt = `Round 2 of a movie matchmaking session. Both people swiped through 30 titles with no match. Based on what each person liked, find a better pool.
+  const prompt = `Round 2 of a movie matchmaking session. No match in round 1. Based on what each person liked, find better titles.
 
-Partner A liked: ${likedTitlesA.length > 0 ? likedTitlesA.map(t => `"${t.title}" (${t.genres.join(', ')})`).join(', ') : 'nothing in round 1'}
-Partner B liked: ${likedTitlesB.length > 0 ? likedTitlesB.map(t => `"${t.title}" (${t.genres.join(', ')})`).join(', ') : 'nothing in round 1'}
+Partner A liked: ${likedTitlesA.length > 0 ? likedTitlesA.map(t => `"${t.title}" (${t.genres.join(', ')})`).join(', ') : 'nothing'}
+Partner B liked: ${likedTitlesB.length > 0 ? likedTitlesB.map(t => `"${t.title}" (${t.genres.join(', ')})`).join(', ') : 'nothing'}
 
-Original preferences:
-- Languages: ${allLangs.join(', ') || 'no filter'}
-- Min rating: ${minRating}
-- Include TV: ${includeTv}
+Languages: ${allLangs.join(', ') || 'no filter'}
+Min rating: ${minRating}
+Include TV: ${includeTv}
 
-Analyze what genres/vibes they actually responded to and find the sweet spot between them.
-
-Respond with ONLY valid JSON:
+Find the sweet spot between what they both responded to. Respond with ONLY valid JSON:
 {
-  "genre_ids": [up to 4 TMDB genre IDs based on what they actually liked],
+  "genre_ids": [up to 4 TMDB genre IDs],
   "languages": ${JSON.stringify(allLangs)},
   "vote_average_gte": ${minRating - 0.5},
   "release_date_gte": null,
@@ -187,16 +171,10 @@ Respond with ONLY valid JSON:
   "reasoning": "one sentence"
 }`
 
-  const message = await client.messages.create({
-    model: 'claude-haiku-4-5-20251001',
-    max_tokens: 400,
-    messages: [{ role: 'user', content: prompt }],
-  })
-
-  const text = message.content[0].type === 'text' ? message.content[0].text : ''
-
   try {
-    return JSON.parse(text.trim()) as SearchBrief
+    const text = await callGemini(prompt)
+    const clean = text.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
+    return JSON.parse(clean) as SearchBrief
   } catch {
     return {
       genre_ids: [],
