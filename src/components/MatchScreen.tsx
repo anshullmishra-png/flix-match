@@ -33,12 +33,13 @@ export default function MatchScreen({ match, title, partner, onRateWatch }: Prop
   const [hoveredRating, setHoveredRating] = useState(0)
 
   useEffect(() => {
-    let confetti: typeof import('canvas-confetti').default
+    let confetti: typeof import('canvas-confetti')
     let mounted = true
 
     import('canvas-confetti').then(m => {
       if (!mounted) return
-      confetti = m.default
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      confetti = ((m as any).default ?? m) as typeof import('canvas-confetti')
       const canvas = confettiRef.current
       if (!canvas) return
 

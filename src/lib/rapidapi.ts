@@ -10,7 +10,7 @@ const INDIAN_PLATFORMS = new Set([
 
 function isIndianPlatform(name: string): boolean {
   const lower = name.toLowerCase()
-  return [...INDIAN_PLATFORMS].some(p => lower.includes(p))
+  return Array.from(INDIAN_PLATFORMS).some(p => lower.includes(p))
 }
 
 function normalizePlatformName(raw: string): string {

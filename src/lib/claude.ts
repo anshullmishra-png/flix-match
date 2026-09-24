@@ -55,12 +55,12 @@ export async function generateSearchBrief(
 ): Promise<SearchBrief> {
   const langsA = buildLanguageCodes(prefsA)
   const langsB = buildLanguageCodes(prefsB)
-  const allLangs = [...new Set([...langsA, ...langsB])]
+  const allLangs = Array.from(new Set([...langsA, ...langsB]))
 
   const moodsA = prefsA.moods.flatMap(m => MOOD_GENRE_MAP[m] ?? [])
   const moodsB = prefsB.moods.flatMap(m => MOOD_GENRE_MAP[m] ?? [])
   const overlappingGenres = moodsA.filter(g => moodsB.includes(g))
-  const allGenres = [...new Set([...overlappingGenres, ...moodsA, ...moodsB])]
+  const allGenres = Array.from(new Set([...overlappingGenres, ...moodsA, ...moodsB]))
 
   const eraA = buildEraParams(prefsA.eras)
   const eraB = buildEraParams(prefsB.eras)
@@ -148,7 +148,7 @@ export async function generateRound2Brief(
   const includeTv = prefsA.contentType === 'include_series' && prefsB.contentType === 'include_series'
   const langsA = buildLanguageCodes(prefsA)
   const langsB = buildLanguageCodes(prefsB)
-  const allLangs = [...new Set([...langsA, ...langsB])]
+  const allLangs = Array.from(new Set([...langsA, ...langsB]))
 
   const prompt = `Round 2 of a movie matchmaking session. No match in round 1. Based on what each person liked, find better titles.
 
