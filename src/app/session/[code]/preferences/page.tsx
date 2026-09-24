@@ -59,6 +59,7 @@ export default function PreferencesPage() {
     })
 
     if (!res.ok) throw new Error('Failed to submit preferences')
+    const data = await res.json()
     setSubmitted(true)
 
     // If Partner A, go back to session page (QR + wait)
