@@ -1,5 +1,5 @@
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-const DEFAULT_MODEL = "gemini-3.8-flash";
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
 
 const TASK_PROMPT = `You are helping turn a short, informal note into a ready-to-publish draft post.
 
