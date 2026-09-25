@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "api/webhook.js": {
+      "includeFiles": "voice/**",
+      "maxDuration": 30
+    }
+  }
+}
